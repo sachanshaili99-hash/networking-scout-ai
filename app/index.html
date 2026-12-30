@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who I'm meeting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="sticker" id="sticker" aria-label="Name badge">
+      <div class="sticker-head"><span class="hello">Hello</span><span class="mni">my name is</span></div>
+      <div class="sticker-name" id="name"></div>
+    </div>
+    <div class="intro">
+      <p class="headline" id="headline"></p>
+      <p class="goal" id="goal"></p>
+      <ul class="sources" id="sources"></ul>
+      <p class="next" id="next"></p>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Plans">
+    <button id="tab-mine" class="on">My plan</button>
+    <button id="tab-before">Generic scout</button>
+  </nav>
+  <section id="list" class="passes"></section>
+  <footer id="footer"></footer>
+</main>
+<script>
+// The page reads plan-data.js and before-data.js, which the tools write, and reloads them every two seconds.
+let tab = location.hash === "#generic" ? "before" : "mine";
+let lastKey = "";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Your checks: problems show in red; anything that passed every check that looked at it shows "verified".
+function flagsFor(pick, i) {
+  const results = (pick.checks || []).filter((c) => c.evidence === i);
+  if (!results.length) return "";
+  const bad = results.filter((c) => !c.ok);
+  if (!bad.length) return `<span class="flag good" title="${esc(results.map((c) => c.check + (c.message ? ": " + c.message : "")).join("\n"))}">✓ Verified by ${results.length === 1 ? "1 check" : results.length + " checks"}</span>`;
+  return bad.map((c) => `<span class="flag bad">⚠ ${esc(c.check)}: ${esc(c.message)}</span>`).join("");
+}
+
+// "Wed, Dec 23 · 6 PM - 7:30 PM EST" → the parts the stub shows.
+function stubParts(when) {
+  const label = (when && when.label) || "";
+  const d = when && when.date ? new Date(when.date + "T12:00:00Z") : null;
+  return {
+    month: d ? d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }) : "",
+    day: d ? d.getUTCDate() : "",
+    weekday: d ? d.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }) : "",
+    time: label.split("·").slice(1).join("·").trim(),
+  };
+}
+
+function daysUntil(when) {
+  if (!when || !when.date) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((Date.parse(when.date + "T00:00:00Z") - today) / 86400000);
+}
+
+function pass(pick, generic) {
+  const s = stubParts(pick.when);
+  const place = pick.booth ? `Booth ${esc(pick.booth)}` : esc(pick.format || "");
+  const rows = (pick.evidence || []).map((e, i) => `
+      <li class="proof">
+        <blockquote class="said">${esc(e.theySaid)}</blockquote>
+        <div class="done">
+          <blockquote>${esc(e.quote)}</blockquote>
+          <cite>${[e.file, e.evidence].filter((x) => x !== undefined && x !== "").map(esc).join(", ")}</cite>
+          ${flagsFor(pick, i)}
+        </div>
+      </li>`).join("");
+  const target = pick.kind === "fair" && pick.name && pick.name !== pick.org ? `<p class="find">Visit <strong>${esc(pick.name)}</strong>${pick.who && pick.who.title ? `, and ask for the ${esc(pick.who.title)}` : ""}</p>`
+    : pick.who && pick.who.title ? `<p class="find">Find the <strong>${esc(pick.who.title)}</strong></p>` : "";
+  return `
+  <article class="pass${generic ? " blank" : ""}">
+    <div class="stub" aria-label="When">
+      <span class="hole" aria-hidden="true"></span>
+      <span class="month">${esc(s.month)}</span>
+      <span class="day">${esc(s.day)}</span>
+      <span class="weekday">${esc(s.weekday)}</span>
+      <span class="time">${esc(s.time)}</span>
+      <span class="place">${place}</span>
+      ${typeof pick.score === "number" ? `<span class="fit" title="How well this fits, from your scout">${esc(pick.score)}<small>fit</small></span>` : ""}
+    </div>
+    <div class="body">
+      <h2>${esc(pick.title)}</h2>
+      <p class="org">${esc(pick.org)}${pick.where ? `, ${esc(pick.where)}` : ""}</p>
+      ${target}
+      ${generic && pick.summary ? `<p class="summary">${esc(pick.summary)}</p>` : ""}
+      ${pick.why ? `<p class="why">${esc(pick.why)}</p>` : ""}
+      ${rows ? `<div class="proof-head"><span>They said</span><span>I’ve done</span></div><ol class="proofs">${rows}</ol>` : ""}
+      ${pick.opener ? `<div class="say"><p class="bubble">${esc(pick.opener)}</p>${flagsFor(pick, undefined)}</div>` : ""}
+    </div>
+  </article>`;
+}
+
+function render() {
+  const mine = window.PLAN;
+  const before = window.BEFORE;
+  const showBefore = tab === "before" || !mine;
+  document.getElementById("name").textContent = showBefore || !mine || !mine.owner ? "" : mine.owner;
+  document.getElementById("sticker").classList.toggle("empty", showBefore || !mine || !mine.owner);
+  document.getElementById("headline").textContent = showBefore ? "The generic scout picked the five soonest events. It doesn’t know your name, so it says the same thing to everyone." : (mine.headline || "");
+  document.getElementById("goal").textContent = !showBefore && mine.goal ? mine.goal : "";
+  document.getElementById("sources").innerHTML = !showBefore && mine.sources ? mine.sources.map((s) => `<li>${esc(typeof s === "string" ? s : s.label || s.id)}</li>`).join("") : "";
+  const picks = showBefore ? (before && before.picks) || [] : mine.picks;
+  const next = picks.map((x) => ({ x, d: daysUntil(x.when) })).filter((y) => y.d !== null && y.d >= 0).sort((a, b) => a.d - b.d)[0];
+  document.getElementById("next").innerHTML = !showBefore && next ? `Next up: <strong>${esc(next.x.title)}</strong>, ${next.d === 0 ? "today" : next.d === 1 ? "tomorrow" : `in ${next.d} days`}` : "";
+  document.getElementById("tab-mine").classList.toggle("on", !showBefore);
+  document.getElementById("tab-before").classList.toggle("on", showBefore);
+
+  const list = document.getElementById("list");
+  if (showBefore) list.innerHTML = picks.length ? picks.map((x) => pass(x, true)).join("") : `<p class="empty">No events yet. Ask your agent to read the events.</p>`;
+  else list.innerHTML = picks.length ? picks.map((x) => pass(x, false)).join("") : `<p class="empty">Your plan is empty. Ask your agent to find who you should meet.</p>`;
+  document.getElementById("footer").textContent = mine ? `Plan saved ${new Date(mine.savedAt).toLocaleString()}` : "";
+}
+
+document.getElementById("tab-mine").onclick = () => { tab = "mine"; render(); };
+document.getElementById("tab-before").onclick = () => { tab = "before"; render(); };
+
+function load(src) {
+  return new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = src + "?t=" + Date.now();
+    s.onload = s.onerror = () => { s.remove(); resolve(); };
+    document.head.appendChild(s);
+  });
+}
+async function refresh() {
+  await load("before-data.js");
+  await load("plan-data.js");
+  const key = JSON.stringify([window.PLAN && window.PLAN.savedAt, window.BEFORE && window.BEFORE.savedAt]);
+  if (key !== lastKey) { lastKey = key; render(); }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

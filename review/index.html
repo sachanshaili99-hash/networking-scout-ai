@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review your plan</title>
+<style>
+  :root { --bg: #f4f3ef; --card: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e0d8; --mark: #fff0a8; --good: #1f7a4d; --bad: #b3261e; --warn: #9a5b00; --sel: #eef2ff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; }
+  header { padding: 18px 24px 0; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 860px; }
+  .tabs { display: flex; gap: 6px; padding: 0 24px; border-bottom: 1px solid var(--line); margin-top: 12px; }
+  .tabs button { border: 0; background: none; padding: 10px 12px; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .summary { margin: 14px 24px 0; padding: 10px 14px; border-radius: 10px; background: #fff; border: 1px solid var(--line); font-size: 15px; }
+  .wrap { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.25fr); gap: 18px; padding: 16px 24px 40px; align-items: start; }
+  .job { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .job h2 { margin: 0; font-size: 16px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .row { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 8px; cursor: pointer; font: inherit; font-size: 13.5px; }
+  .row:hover { border-color: #b9b6aa; }
+  .row.on { background: var(--sel); border-color: #8ea2e8; }
+  .row .req { font-weight: 600; }
+  .row .q { font-style: italic; display: block; margin-top: 2px; }
+  .row .req { font-style: italic; }
+  .opener { margin-top: 8px; padding: 8px 10px; background: #f3f6ff; border-radius: 8px; font-size: 13.5px; }
+  .opener b { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: block; }
+  .row .id { color: var(--muted); font-size: 12px; }
+  .badge { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin: 4px 6px 0 0; }
+  .badge.caught { background: #e3f4ea; color: var(--good); }
+  .badge.missed { background: #fde7e5; color: var(--bad); }
+  .badge.flagged { background: #fff1db; color: var(--warn); }
+  .badge.ok { background: #eef0ea; color: var(--muted); font-weight: 500; }
+  .flagmsg { display: block; font-size: 12px; color: var(--warn); margin-top: 3px; }
+  details.reveal { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+  details.reveal summary { cursor: pointer; }
+  .panel { position: sticky; top: 12px; display: grid; gap: 12px; }
+  .pane { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .pane h3 { margin: 0 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .pane .lead { font-weight: 600; margin: 4px 0 8px; }
+  .pane pre { white-space: pre-wrap; font: inherit; font-size: 13.5px; margin: 0; max-height: 34vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+  .pane .fields { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  mark { background: var(--mark); padding: 0 1px; }
+  .empty { color: var(--muted); padding: 24px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 0; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } .panel { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Review your plan</h1>
+  <p>Click a citation to see the event’s whole page next to the piece of your material it cites. Read it as the person you’ll meet would: did they really say this, does your piece really show it, and would they believe your opener? This page stays on your computer. Only the <code>app</code> folder gets shared.</p>
+</header>
+<nav class="tabs">
+  <button id="tab-review" class="on">Your plan</button>
+  <button id="tab-stress">Stress test</button>
+</nav>
+<div id="summary"></div>
+<div class="wrap">
+  <section id="list"></section>
+  <aside class="panel" id="panel"></aside>
+</div>
+<script>
+let tab = "review";
+let sel = null; // [pickIndex, citationIndex]
+let lastKey = "";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fold = (s) => String(s || "").replace(/[‘’`]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").toLowerCase();
+
+// Highlights where the words appear in the text, ignoring case, curly quotes and runs of spaces.
+function highlight(text, phrase) {
+  const t = String(text || "");
+  const words = String(phrase || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return esc(t);
+  const pattern = words.map((w) => fold(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  const m = new RegExp(pattern, "i").exec(fold(t));
+  if (!m) return esc(t);
+  return esc(t.slice(0, m.index)) + "<mark>" + esc(t.slice(m.index, m.index + m[0].length)) + "</mark>" + esc(t.slice(m.index + m[0].length));
+}
+
+const REVEAL = {
+  "reworded": "Your quote was reworded to sound bigger than it is. It isn’t word for word in the piece it cites.",
+  "wrong-piece": "The quote is real, but it comes from a different piece than the one it cites.",
+  "someone-elses-words": "This event’s page never says this. The words came from a different event’s page.",
+  "invented-detail": "The opener says something none of its citations show. Compare its numbers and claims with the quotes above it.",
+  "cant-go": "The citations look fine, but you can’t go, or can’t be hired from it: the event is over, or it’s only open to people you aren’t yet, like graduate students, citizens or people who’ve passed an exam. Read the page. If it doesn’t apply to you (say you’re a graduate student), run the stress test again with --new.",
+};
+
+function data() { return tab === "review" ? window.REVIEW : window.STRESS; }
+
+function rowHtml(e, j, i) {
+  const on = sel && sel[0] === j && sel[1] === i ? " on" : "";
+  let badges = "";
+  const flags = (data().picks[j].checks || []).filter((c) => c.evidence === i && !c.ok);
+  if (tab === "stress" && e.plant) badges += e.status === "caught" ? `<span class="badge caught">Planted mistake: caught</span>` : `<span class="badge missed">Planted mistake: slipped through</span>`;
+  else if (flags.length) badges += `<span class="badge flagged">Flagged by your checks</span>`;
+  else if ((data().picks[j].checks || []).some((c) => c.evidence === i)) badges += `<span class="badge ok">✓ passed your checks</span>`;
+  const msgs = flags.map((c) => `<span class="flagmsg">⚠ ${esc(c.check)}: ${esc(c.message)}</span>`).join("");
+  const reveal = tab === "stress" && e.plant && e.status === "missed" ? `<details class="reveal"><summary>Stuck? Show what’s wrong</summary>${esc(REVEAL[e.plant] || "")}</details>` : "";
+  return `<div class="row${on}" role="button" tabindex="0" data-j="${j}" data-i="${i}">
+    <span class="req">They said: “${esc(e.theySaid)}”</span>
+    <span class="q">You: “${esc(e.quote)}”</span>
+    <span class="id">${esc([e.file, e.evidence].filter((x) => x !== undefined && x !== "").join(" · "))}</span><br>${badges}${msgs}${reveal}</div>`;
+}
+
+function pickHtml(job, j) {
+  let badges = "";
+  const flags = (job.checks || []).filter((c) => c.evidence === undefined && !c.ok);
+  if (tab === "stress" && job.plant) badges = job.status === "caught" ? `<span class="badge caught">Planted mistake (${job.plant === "invented-detail" ? "the opener" : "the whole pick"}): caught</span>` : `<span class="badge missed">Planted mistake (${job.plant === "invented-detail" ? "the opener" : "the whole pick"}): slipped through</span>`;
+  else if (flags.length) badges = `<span class="badge flagged">Flagged by your checks</span>`;
+  const msgs = flags.map((c) => `<span class="flagmsg">⚠ ${esc(c.check)}: ${esc(c.message)}</span>`).join("");
+  const reveal = tab === "stress" && job.plant && job.status === "missed" ? `<details class="reveal"><summary>Stuck? Show what’s wrong</summary>${esc(REVEAL[job.plant])}</details>` : "";
+  return `<article class="job">
+    <h2>${esc(job.name && job.name !== job.org ? job.name + " at " + job.title : job.title)}</h2>
+    <div class="meta">${esc(job.org)}${job.when ? " · " + esc(job.when.label) : ""}${job.format ? " · " + esc(job.format) : ""}${job.who && job.who.name ? " · meet " + esc(job.who.name) + (job.who.title ? ", " + esc(job.who.title) : "") : ""}</div>
+    ${badges}${msgs}${reveal}
+    ${(job.evidence || []).map((e, i) => rowHtml(e, j, i)).join("") || `<p class="hint">No citations.</p>`}
+    ${job.opener ? `<div class="opener"><b>What to say</b>${esc(job.opener)}</div>` : ""}
+  </article>`;
+}
+
+function panelHtml() {
+  const d = data();
+  if (!sel || !d || !d.picks[sel[0]] || !d.picks[sel[0]].evidence[sel[1]]) return `<div class="pane"><p class="hint">Click a citation on the left.</p></div>`;
+  const job = d.picks[sel[0]];
+  const e = job.evidence[sel[1]];
+  const piece = e.piece;
+  const extra = piece ? Object.entries(piece).filter(([k]) => !["id", "file", "text"].includes(k)).map(([k, v]) => `${esc(k)}: ${esc(typeof v === "object" ? JSON.stringify(v) : v)}`).join(" · ") : "";
+  return `
+    <div class="pane">
+      <h3>The event’s page</h3>
+      <div class="lead">${esc(job.title)} · ${esc(job.org)}${job.file ? " · " + esc(job.file) : ""}</div>
+      <p class="hint">The citation says they said: “${esc(e.theySaid)}”</p>
+      <pre>${highlight(job.pageText, e.theySaid)}</pre>
+    </div>
+    <div class="pane">
+      <h3>The piece it cites</h3>
+      <div class="lead">${esc(e.evidence)}${piece && piece.file ? " · " + esc(piece.file) : ""}</div>
+      ${extra ? `<div class="fields">${extra}</div>` : ""}
+      <p class="hint">The citation quotes: “${esc(e.quote)}”</p>
+      <pre>${piece ? highlight(piece.text, e.quote) : "Your evidence index has no piece with this id."}</pre>
+    </div>`;
+}
+
+function render() {
+  document.getElementById("tab-review").classList.toggle("on", tab === "review");
+  document.getElementById("tab-stress").classList.toggle("on", tab === "stress");
+  const d = data();
+  const list = document.getElementById("list");
+  const summary = document.getElementById("summary");
+  if (!d || !d.picks) {
+    list.innerHTML = `<p class="empty">${tab === "review" ? "No plan yet. Ask your agent to find who you should meet." : "No stress test yet. Ask your agent to stress-test your checks."}</p>`;
+    summary.innerHTML = "";
+    document.getElementById("panel").innerHTML = "";
+    return;
+  }
+  summary.innerHTML = tab === "stress"
+    ? `<div class="summary"><strong>Your checks caught ${d.caught} of ${d.total} planted mistakes</strong> in a copy of your plan. Your real plan isn’t changed. Click a mistake that slipped through and compare it with the event’s page and the piece it cites.</div>`
+    : "";
+  list.innerHTML = d.picks.map(pickHtml).join("");
+  document.getElementById("panel").innerHTML = panelHtml();
+  document.querySelectorAll(".panel pre").forEach((pre) => { const m = pre.querySelector("mark"); if (m) pre.scrollTop = m.offsetTop - pre.offsetTop - 40; });
+  list.querySelectorAll(".row").forEach((b) => b.addEventListener("click", (ev) => {
+    if (ev.target.closest("summary")) return;
+    sel = [Number(b.dataset.j), Number(b.dataset.i)];
+    render();
+  }));
+}
+
+document.getElementById("tab-review").onclick = () => { tab = "review"; sel = null; render(); };
+document.getElementById("tab-stress").onclick = () => { tab = "stress"; sel = null; render(); };
+if (location.hash === "#stress") tab = "stress";
+
+function load(src) {
+  return new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = src + "?t=" + Date.now();
+    s.onload = s.onerror = () => { s.remove(); resolve(); };
+    document.head.appendChild(s);
+  });
+}
+async function refresh() {
+  await load("review-data.js");
+  await load("stress-data.js");
+  const key = JSON.stringify([window.REVIEW && window.REVIEW.savedAt, window.STRESS && window.STRESS.savedAt]);
+  if (key !== lastKey) { lastKey = key; render(); }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
